@@ -674,7 +674,12 @@
   const host = window.location.hostname || "127.0.0.1";
   const httpPort = window.location.port || "8080";
   const wsPort = "8765";
-  const apiBase = () => `http://${host}:${httpPort}`;
+  const isHttps = window.location.protocol === "https:";
+  const isGhPages = host.endsWith("github.io");
+  let backendOrigin = isGhPages ? "" : window.location.origin;
+  let pollTimer = null, liveProbeTimer = null, lastPolledAlertSid = 0;
+  const apiBase = () => backendOrigin || "";
+  const fullUrl = u => (!u || u.startsWith("http") || u.startsWith("./")) ? u : (apiBase() + u);
 
   let ws = null, retryTimer = null, uiLang = "en", hasMax = true, reportsData = {}, historyData = {};
   const mpuHist = { gyro: Array(60).fill(0.5), acc: Array(60).fill(1.0) };
@@ -998,9 +1003,9 @@
       <div class="img-card">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong style="font-size:0.84rem;">${esc(img.title)}</strong>
-          <a class="btn btn-cyan" style="padding:4px 9px;font-size:0.72rem;" href="${esc(img.download_url)}">PNG</a>
+          <a class="btn btn-cyan" style="padding:4px 9px;font-size:0.72rem;" href="${esc(fullUrl(img.download_url))}">PNG</a>
         </div>
-        <img src="${esc(img.url)}" alt="${esc(img.title)}" onclick="zoomImg('${esc(img.url)}','${esc(img.title)}')" />
+        <img src="${esc(fullUrl(img.url))}" alt="${esc(img.title)}" onclick="zoomImg('${esc(fullUrl(img.url))}','${esc(img.title)}')" />
       </div>
     `).join("") || `<div style="color:var(--muted);">Run python3 train_models.py to generate the 9 charts.</div>`;
   }
@@ -1112,6 +1117,7 @@
       else if (m.type === "history_update") applyHistory(m.history);
       else if (m.type === "voice_status") updateVoiceUI(m.voice);
       else if (m.type === "transcript") appendMsg(m.role, m.text);
+      else if (m.type === "safety_alert" && m.alert) { speakInBrowser(m.alert); showToast("⚠️ " + (uiLang === "ar" ? m.alert.speech_ar : m.alert.speech_en)); }
       else if (m.type === "toast") showToast(m.message);
     };
   }
@@ -1120,8 +1126,105 @@
     if (e.key === "Escape" && document.getElementById("calOverlay").classList.contains("show")) cancelWebCalibration();
   });
 
-  fetch(apiBase() + "/api/state").then(r => r.json()).then(applyInit).catch(() => {});
-  connectWS();
+  function parseCsvMatrix(t) {
+    const ls = (t || "").trim().split(/\r?\n/).filter(Boolean);
+    if (!ls.length) return { headers: [], rows: [] };
+    const rs = ls.map(l => l.split(",").map(c => c.trim()));
+    return { headers: rs[0], rows: rs.slice(1) };
+  }
+
+  async function loadOfflineCloudReports() {
+    setPill("wsPill", "warn", "24/7 GitHub Cloud (Pi Offline)");
+    const cam = document.getElementById("liveCamImg");
+    if (cam) cam.alt = "Raspberry Pi Offline — 24/7 AI Reports & Analytics Active";
+    try {
+      const [sum, cms, cmg] = await Promise.all([
+        fetch("./reports/metrics_summary.json").then(r => r.json()).catch(() => ({})),
+        fetch("./reports/confusion_matrix_sensors.csv").then(r => r.text()).catch(() => ""),
+        fetch("./reports/confusion_matrix_gaze_blink.csv").then(r => r.text()).catch(() => ""),
+      ]);
+      const imgs = [
+        "01_sensor_operating_regimes.png", "02_gaze_clusters_and_blink_ear.png",
+        "03_confusion_matrix_sensors.png", "04_confusion_matrix_gaze_blink.png",
+        "05_binary_safety_and_calibration.png", "06_training_curves_f1_logloss.png",
+        "07_roc_auc_dual_models.png", "08_feature_importance_dual.png",
+        "09_latency_and_threshold_accuracy.png"
+      ];
+      reportsData = {
+        summary: sum,
+        cm_sensors: parseCsvMatrix(cms),
+        cm_gaze: parseCsvMatrix(cmg),
+        images: imgs.map(n => ({
+          name: n, url: "./reports/" + n, download_url: "./reports/" + n,
+          title: n.replace(/^\d+_/, "").replace(".png", "").replace(/_/g, " ")
+        })),
+      };
+      renderReports();
+    } catch (_) {}
+    clearInterval(liveProbeTimer);
+    liveProbeTimer = setInterval(async () => {
+      try {
+        const lu = await fetch("./live_url.json?t=" + Date.now()).then(r => r.json());
+        if (lu && lu.public_url) {
+          const ac = new AbortController(); setTimeout(() => ac.abort(), 3000);
+          const r = await fetch(lu.public_url.replace(/\/$/, "") + "/api/state", { signal: ac.signal });
+          if (r.ok) window.location.reload();
+        }
+      } catch (_) {}
+    }, 15000);
+  }
+
+  function startHttpPolling() {
+    setPill("wsPill", "ok", "Cloud HTTPS Live");
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      try {
+        const d = await fetch(apiBase() + "/api/state").then(r => r.json());
+        if (d.aac) renderAAC(d.aac);
+        if (d.sensors) {
+          updateSensorsUI(d.sensors);
+          const sid = Number(d.sensors.state_id || 0), lvl = Number(d.sensors.alert_level || 0);
+          if (lvl >= 1 && sid !== lastPolledAlertSid) {
+            lastPolledAlertSid = sid;
+            const en = `Attention. ${d.sensors.display_name} detected.`;
+            const ar = `تنبيه. تم رصد ${d.sensors.display_name}.`;
+            speakInBrowser({ speech_en: en, speech_ar: ar });
+            showToast("⚠️ " + (uiLang === "ar" ? ar : en));
+          } else if (lvl === 0) { lastPolledAlertSid = 0; }
+        }
+        if (d.voice) updateVoiceUI(d.voice);
+        if (d.history) applyHistory(d.history);
+      } catch (_) { setPill("wsPill", "warn", "Reconnecting Cloud..."); }
+    }, 1200);
+  }
+
+  async function bootApp() {
+    if (isGhPages) {
+      try {
+        const lu = await fetch("./live_url.json?t=" + Date.now()).then(r => r.json());
+        if (lu && lu.public_url) backendOrigin = lu.public_url.replace(/\/$/, "");
+      } catch (_) {}
+    }
+    if (backendOrigin) {
+      try {
+        const ac = new AbortController(); setTimeout(() => ac.abort(), 4000);
+        const resp = await fetch(apiBase() + "/api/state", { signal: ac.signal });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const data = await resp.json();
+        const cam = document.getElementById("liveCamImg");
+        if (cam) cam.src = apiBase() + "/video_feed";
+        applyInit(data);
+        if (!isHttps && !isGhPages) connectWS();
+        else startHttpPolling();
+        return;
+      } catch (_) {
+        if (isGhPages) { await loadOfflineCloudReports(); return; }
+      }
+    }
+    if (isGhPages) await loadOfflineCloudReports();
+    else connectWS();
+  }
+  bootApp();
   requestAnimationFrame(animatePpg);
 </script>
 </body>

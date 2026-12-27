@@ -30,6 +30,8 @@ class NextronicAACApp:
         self.loop = None
         self.stop_event = asyncio.Event()
         self._last_sensor_tg = 0.0
+        self._last_alert_voice = 0.0
+        self._last_alert_sid = -1
 
     def broadcast_voice(self):
         if self.web:
@@ -70,7 +72,35 @@ class NextronicAACApp:
     def _on_safety_alert(self, snap: dict, source: str):
         now = time.monotonic()
         tg_sent = False
-        if snap["alert_level"] >= 2 and self.telegram.get_status()["configured"] and (now - self._last_sensor_tg) >= 20.0:
+        sid = int(snap.get("state_id", 0))
+        lvl = int(snap.get("alert_level", 0))
+        voice_map = {
+            2: ("Alert. Mild tremor movement detected. Please stay calm and steady.", "تنبيه. تم رصد رعشة وحركة غير مستقرة. اهدأ من فضلك."),
+            3: ("Warning! Sudden movement or fall impact detected! Caregiver please check immediately.", "تحذير! تم رصد حركة مفاجئة أو سقوط! يرجى الاطمئنان على المريض فوراً."),
+            4: ("Alert. Elevated heart rate detected. Please rest and breathe slowly.", "تنبيه. تم رصد ارتفاع في نبضات القلب. استرح وتنفس بهدوء."),
+            5: ("Emergency! Critical spasm and high heart rate detected! Caregiver assistance needed immediately!", "طوارئ! تم رصد تشنج شديد وارتفاع في النبض! مطلوب مساعدة فورية."),
+        }
+        en_msg, ar_msg = voice_map.get(
+            sid,
+            (f"Attention. {snap['display_name']} detected.", f"تنبيه. تم رصد {snap['display_name']}."),
+        )
+
+        # 1) نطق فوري على سماعة الراسبيري + إرسال للمتصفح لكل التنبيهات (alert_level >= 1)
+        cooldown = 3.0 if lvl >= 2 else 6.0
+        if lvl >= 1 and (sid != self._last_alert_sid or (now - self._last_alert_voice) >= cooldown):
+            self._last_alert_voice = now
+            self._last_alert_sid = sid
+            lang = getattr(self.gaze, "ui_lang", "en")
+            spoken = ar_msg if lang == "ar" else en_msg
+            print(f"[ALERT VOICE] ({source}) L{lvl} {snap['display_name']} -> {spoken}", flush=True)
+            self.tts.say(spoken, lang=lang, priority=1 if lvl >= 2 else 2)
+            self.web.broadcast_threadsafe({
+                "type": "safety_alert",
+                "alert": {"state_id": sid, "alert_level": lvl, "display_name": snap["display_name"], "speech_en": en_msg, "speech_ar": ar_msg, "source": source},
+            })
+
+        # 2) إرسال تنبيه التليجرام للأهل في حالات الخطر الشديد
+        if lvl >= 2 and self.telegram.get_status()["configured"] and (now - self._last_sensor_tg) >= 20.0:
             self._last_sensor_tg = now
             bpm_line = f"\n❤️ Pulse: {snap['bpm']} BPM | SpO2: {snap['spo2_pct']}%" if snap.get("has_max_sensor") else ""
             msg = (
@@ -81,8 +111,7 @@ class NextronicAACApp:
             )
             self.telegram.send_message_async(msg, event_type="sensor_alert")
             tg_sent = True
-        if snap["alert_level"] >= 2:
-            self.tts.say(f"Attention. {snap['display_name']} detected.", lang="en", priority=1)
+
         memory_store.log_sensor_event(self.session_id, snap, source=source, telegram_sent=tg_sent)
         self.web.broadcast_threadsafe({"type": "history_update", "history": memory_store.get_full_history_state()})
 
