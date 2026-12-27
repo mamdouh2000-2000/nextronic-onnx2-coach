@@ -96,8 +96,11 @@ def choose_device(kind: str, requested=None):
         return None, None
     devs = sd.query_devices()
     if requested is not None:
-        idx = int(requested) if str(requested).isdigit() else requested
-        return idx, sd.query_devices(idx, kind=kind)
+        try:
+            idx = int(requested) if str(requested).isdigit() else requested
+            return idx, sd.query_devices(idx, kind=kind)
+        except Exception:
+            pass
     chan_key = "max_input_channels" if kind == "input" else "max_output_channels"
     prefs = ("usb", "jieli", "pipewire", "pulse") if kind == "input" else ("pipewire", "pulse")
     for p in prefs:
@@ -158,8 +161,16 @@ class CollaborativeVoiceAssistant:
         self.app.broadcast_voice()
         return self.mic_muted
 
+    def speak_alert(self, prompt_text: str):
+        if self.app.loop and self.prompt_queue:
+            self.app.loop.call_soon_threadsafe(self.prompt_queue.put_nowait, prompt_text)
+            self.sleep_requested = False
+            if self.wake_event:
+                self.app.loop.call_soon_threadsafe(self.wake_event.set)
+
     def send_text(self, text: str):
         memory_store.log_voice_message(self.app.session_id, "user", text)
+        print(f"[YOU] {text}", flush=True)
         if self.app.web:
             self.app.web.broadcast_threadsafe({"type": "transcript", "role": "user", "text": text, "timestamp": datetime.now().strftime("%H:%M:%S")})
         if self.app.loop and self.prompt_queue:
@@ -179,6 +190,7 @@ class CollaborativeVoiceAssistant:
         while not stop_event.is_set():
             api_key = cfg.load_api_key()
             if not api_key or genai is None:
+                if self.status != "WAITING_API_KEY": print("[VOICE] Waiting for GEMINI_API_KEY — save it to enable Gemini 3.8 Live!", flush=True)
                 self.status = "WAITING_API_KEY"
                 self.app.broadcast_voice()
                 await asyncio.sleep(3.5)
@@ -201,10 +213,14 @@ class CollaborativeVoiceAssistant:
 
         client = genai.Client(api_key=api_key, http_options={"api_version": cfg.GOOGLE_GENAI_API_VERSION})
         sys_prompt = (
-            "You are NEXTRONIC Assistive Voice Companion for a person with Cerebral Palsy and their caregiver. "
-            "Be warm, empathetic, concise, and collaborative in Arabic or English matching the user. "
-            "Use tools to check live eye-gaze AAC status, biometric safety sensors (MPU6050/MAX30102), "
-            "or notify the caregiver on Telegram immediately if help is requested. Never diagnose medical conditions.\n\n"
+            "أنت المساعد الصوتي الطبي الدافئ لمنصة NEXTRONIC لمساعدة مرضى الشلل الدماغي ومرافقيهم. "
+            "تحدث دائماً باللغة العربية المصرية الطبيعية والواضحة والهادئة والمطمئنة. "
+            "عندما يصلك إشعار من الحساسات [SENSOR_ALERT] (مثل حركة مفاجئة أو سقوط أو رعشة أو ارتفاع نبض أو تشنج)، "
+            "أعلن التنبيه فوراً بصوت طبيعي دافئ بالعربي المصري، وطمئن المريض، وقدّم له وللمرافق 2 أو 3 نصائح عملية سريعة ومفيدة "
+            "(مثل التنفس الهادئ، الجلوس بأمان، فحص راحة المريض، أو التبديل لوضع الرمش). "
+            "لا تشخّص أمراضاً طبية أبداً، واستخدم الأدوات المتاحة عند الحاجة.
+
+"
             + memory_store.build_voice_context()
         )
         tools = [
@@ -229,6 +245,7 @@ class CollaborativeVoiceAssistant:
                 self.status = "CONNECTING"; self.app.broadcast_voice()
                 async with client.aio.live.connect(model=model_name, config=live_cfg) as session:
                     self.status = "LIVE"; self.app.broadcast_voice()
+                    print(f"[VOICE LIVE] Connected to {model_name} | Speaker={out_info['name'] if out_info else None}", flush=True)
                     done_evt = asyncio.Event(); self.done_evt = done_evt
                     mic_q: asyncio.Queue = asyncio.Queue(maxsize=120)
                     spk_q: queue.Queue = queue.Queue(maxsize=260)
@@ -296,7 +313,7 @@ class CollaborativeVoiceAssistant:
                                                 await self.app.web.broadcast({"type": "transcript", "role": "user", "text": it.text.strip(), "timestamp": datetime.now().strftime("%H:%M:%S")})
                                         ot = getattr(sc, "output_transcription", None)
                                         if ot and getattr(ot, "text", None):
-                                            a_buf.append(ot.text.strip())
+                                            a_buf.append(ot.text.strip()); print(f"[GEMINI] {ot.text.strip()}", flush=True)
                                             if self.app.web:
                                                 await self.app.web.broadcast({"type": "transcript", "role": "assistant", "text": ot.text.strip(), "timestamp": datetime.now().strftime("%H:%M:%S")})
                                         mt = getattr(sc, "model_turn", None)

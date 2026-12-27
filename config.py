@@ -97,9 +97,9 @@ AUDIO_CHUNK_MS = 80
 ECHO_COOLDOWN_S = 0.55
 WAKE_WORDS = ["nextronic", "assistant", "help", "coach", "hello", "يا نيكست ترونيك"]
 GEMINI_LIVE_MODELS = [
-    os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"),
-    "gemini-2.5-flash-native-audio-preview-09-2025",
+    os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live"),
     "gemini-3.8-live",
+    "gemini-2.5-flash-native-audio-preview-12-2025",
 ]
 GEMINI_VOICE_NAME = os.getenv("GEMINI_VOICE_NAME", "Puck")
 GOOGLE_GENAI_API_VERSION = os.getenv("GOOGLE_GENAI_API_VERSION", "v1beta")
