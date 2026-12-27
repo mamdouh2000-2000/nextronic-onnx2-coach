@@ -74,37 +74,48 @@ class NextronicAACApp:
         tg_sent = False
         sid = int(snap.get("state_id", 0))
         lvl = int(snap.get("alert_level", 0))
-        voice_map = {
-            2: ("Alert. Mild tremor movement detected. Please stay calm and steady.", "تنبيه. تم رصد رعشة وحركة غير مستقرة. اهدأ من فضلك."),
-            3: ("Warning! Sudden movement or fall impact detected! Caregiver please check immediately.", "تحذير! تم رصد حركة مفاجئة أو سقوط! يرجى الاطمئنان على المريض فوراً."),
-            4: ("Alert. Elevated heart rate detected. Please rest and breathe slowly.", "تنبيه. تم رصد ارتفاع في نبضات القلب. استرح وتنفس بهدوء."),
-            5: ("Emergency! Critical spasm and high heart rate detected! Caregiver assistance needed immediately!", "طوارئ! تم رصد تشنج شديد وارتفاع في النبض! مطلوب مساعدة فورية."),
-        }
-        en_msg, ar_msg = voice_map.get(
-            sid,
-            (f"Attention. {snap['display_name']} detected.", f"تنبيه. تم رصد {snap['display_name']}."),
-        )
 
-        # 1) نطق فوري على سماعة الراسبيري + إرسال للمتصفح لكل التنبيهات (alert_level >= 1)
-        cooldown = 3.0 if lvl >= 2 else 6.0
-        if lvl >= 1 and (sid != self._last_alert_sid or (now - self._last_alert_voice) >= cooldown):
+        cooldown = 10.0 if lvl >= 2 else 14.0
+        if lvl >= 1 and (sid != getattr(self, "_last_alert_sid", -1) or (now - getattr(self, "_last_alert_voice", 0.0)) >= cooldown):
             self._last_alert_voice = now
             self._last_alert_sid = sid
             lang = getattr(self.gaze, "ui_lang", "en")
-            spoken = ar_msg if lang == "ar" else en_msg
-            print(f"[ALERT VOICE] ({source}) L{lvl} {snap['display_name']} -> {spoken}", flush=True)
-            self.tts.say(spoken, lang=lang, priority=1 if lvl >= 2 else 2)
+            has_max = bool(snap.get("has_max_sensor") and snap.get("bpm"))
+            if lang == "ar":
+                bpm_txt = f"النبض {snap.get('bpm')} نبضة/دقيقة والأكسجين {snap.get('spo2_pct')}%" if has_max else "النبض مطمئن ومفيش حاجة تقلق"
+                prompt = (
+                    f"[SENSOR_ALERT] تنبيه من حساسات Eyes Talk ({source}):\n"
+                    f"- الحالة: {snap['display_name']} (مستوى الخطورة {lvl}/2، الثقة {snap['confidence']*100:.1f}%)\n"
+                    f"- حركة MPU6050: دوران {snap['gyro_rms_dps']} درجة/ثانية، تسارع {snap['dyn_accel_rms_g']} g | {bpm_txt}\n"
+                    f"- ملاحظة: {snap['advice']}\n"
+                    "تحدث الآن فوراً بصوتك الطبيعي الدافئ الناعم باللهجة المصرية العربية (3 إلى 5 جمل مريحة ومطمئنة): "
+                    "طمئن المريض واسأله أخبارك إيه وحاسس بإيه دلوقتي، وطمّنه على نبضه وحالته وإن مفيش حاجة تقلق، "
+                    "وقدّم له شوية نصايح عملية لطيفة (زي ياخد نفس هادي ويريّح نفسه)، وقول له إننا هنخلي حد يجي يظبطلك كل حاجة دلوقتي حالاً."
+                )
+            else:
+                bpm_txt = f"Heart rate is {snap.get('bpm')} BPM and SpO2 is {snap.get('spo2_pct')}%" if has_max else "Your pulse looks calm and steady"
+                prompt = (
+                    f"[SENSOR_ALERT] Eyes Talk sensor update ({source}):\n"
+                    f"- Detected State: {snap['display_name']} (Alert Level {lvl}/2, Confidence {snap['confidence']*100:.1f}%)\n"
+                    f"- MPU6050 Motion: Gyro {snap['gyro_rms_dps']} dps, Accel {snap['dyn_accel_rms_g']} g | {bpm_txt}\n"
+                    f"- Guidance: {snap['advice']}\n"
+                    "Speak right now in your warm, soft, natural English voice (3 to 5 comforting conversational sentences): "
+                    "Gently ask how they are feeling right now, warmly reassure them about their pulse and let them know everything is okay, "
+                    "share 2-3 helpful calming tips (like taking slow steady breaths and relaxing comfortably), "
+                    "and let them know we are having someone come over right now to help adjust everything for them."
+                )
+            print(f"[EYES TALK ALERT -> GEMINI ({lang.upper()})] ({source}) L{lvl} {snap['display_name']}", flush=True)
+            self.voice.speak_alert(prompt)
             self.web.broadcast_threadsafe({
-                "type": "safety_alert",
-                "alert": {"state_id": sid, "alert_level": lvl, "display_name": snap["display_name"], "speech_en": en_msg, "speech_ar": ar_msg, "source": source},
+                "type": "toast",
+                "message": f"⚠️ Eyes Talk: {snap['display_name']} (Gemini Live {lang.upper()})",
             })
 
-        # 2) إرسال تنبيه التليجرام للأهل في حالات الخطر الشديد
         if lvl >= 2 and self.telegram.get_status()["configured"] and (now - self._last_sensor_tg) >= 20.0:
             self._last_sensor_tg = now
             bpm_line = f"\n❤️ Pulse: {snap['bpm']} BPM | SpO2: {snap['spo2_pct']}%" if snap.get("has_max_sensor") else ""
             msg = (
-                f"⚠️ <b>NEXTRONIC SAFETY ALERT ({source})</b>\n"
+                f"⚠️ <b>Eyes Talk SAFETY ALERT ({source})</b>\n"
                 f"State: <b>{snap['display_name']}</b> ({snap['confidence']*100:.1f}%)\n"
                 f"MPU Gyro: {snap['gyro_rms_dps']} dps | Accel: {snap['dyn_accel_rms_g']} g{bpm_line}\n"
                 f"Advice: {snap['advice']}"

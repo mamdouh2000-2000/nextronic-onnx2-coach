@@ -54,9 +54,9 @@ for _d in (DATA_DIR, LOGS_DIR, MODELS_DIR, REPORTS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 # --- Brand Identity ---
-BRAND_NAME = "NEXTRONIC"
-APP_TITLE = "NEXTRONIC Eye-Gaze AAC & Biometric Safety Platform"
-BRAND_BADGE = "NX"
+BRAND_NAME = "Eyes Talk"
+APP_TITLE = "Eyes Talk — Eye-Gaze AAC & Biometric Safety Platform"
+BRAND_BADGE = "ET"
 
 # --- Camera & Vision Performance Tuning (Raspberry Pi 4 8GB) ---
 CAMERA_INDEX = int(os.getenv("CAMERA_INDEX", "0"))
@@ -95,13 +95,13 @@ AUDIO_IN_RATE = 16000
 AUDIO_OUT_RATE = 24000
 AUDIO_CHUNK_MS = 80
 ECHO_COOLDOWN_S = 0.55
-WAKE_WORDS = ["nextronic", "assistant", "help", "coach", "hello", "يا نيكست ترونيك"]
+WAKE_WORDS = ["eyes talk", "assistant", "help", "coach", "hello", "العيون تتكلم"]
 GEMINI_LIVE_MODELS = [
     os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live"),
     "gemini-3.8-live",
     "gemini-2.5-flash-native-audio-preview-12-2025",
 ]
-GEMINI_VOICE_NAME = os.getenv("GEMINI_VOICE_NAME", "Puck")
+GEMINI_VOICE_NAME = os.getenv("GEMINI_VOICE_NAME", "Aoede")
 GOOGLE_GENAI_API_VERSION = os.getenv("GOOGLE_GENAI_API_VERSION", "v1beta")
 
 # --- Network ---

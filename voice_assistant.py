@@ -168,6 +168,24 @@ class CollaborativeVoiceAssistant:
             if self.wake_event:
                 self.app.loop.call_soon_threadsafe(self.wake_event.set)
 
+    def set_language(self, lang: str):
+        lang = "ar" if lang == "ar" else "en"
+        if lang == "ar":
+            msg = (
+                "[LANGUAGE_SWITCH] تم تغيير لغة الموقع إلى العربية الآن. "
+                "من هذه اللحظة تحدث دائماً باللهجة المصرية العربية الطبيعية والناعمة والدافئة والمطمئنة. "
+                "قل جملة ترحيب قصيرة ولطيفة بالعربي المصري تطمئن فيها المستخدم إنك معاه."
+            )
+        else:
+            msg = (
+                "[LANGUAGE_SWITCH] The website language has been switched to English now. "
+                "From this moment on, always speak in warm, soft, natural, caring English. "
+                "Say a brief, gentle, reassuring greeting in English letting the user know you are right here with them."
+            )
+        print(f"[VOICE LANG] Eyes Talk Gemini Live -> {lang.upper()}", flush=True)
+        if self.status == "LIVE":
+            self.speak_alert(msg)
+
     def send_text(self, text: str):
         memory_store.log_voice_message(self.app.session_id, "user", text)
         print(f"[YOU] {text}", flush=True)
@@ -190,7 +208,7 @@ class CollaborativeVoiceAssistant:
         while not stop_event.is_set():
             api_key = cfg.load_api_key()
             if not api_key or genai is None:
-                if self.status != "WAITING_API_KEY": print("[VOICE] Waiting for GEMINI_API_KEY — save it to enable Gemini 3.8 Live!", flush=True)
+                if self.status != "WAITING_API_KEY": print("[VOICE] Waiting for GEMINI_API_KEY (save it in Web Settings)...", flush=True)
                 self.status = "WAITING_API_KEY"
                 self.app.broadcast_voice()
                 await asyncio.sleep(3.5)
@@ -212,15 +230,16 @@ class CollaborativeVoiceAssistant:
         in_rate = int(in_info["default_samplerate"]) if in_info else cfg.AUDIO_IN_RATE
 
         client = genai.Client(api_key=api_key, http_options={"api_version": cfg.GOOGLE_GENAI_API_VERSION})
+        cur_lang = "Arabic (warm, soft, natural Egyptian Arabic)" if getattr(self.app.gaze, "ui_lang", "en") == "ar" else "English (warm, soft, natural English)"
         sys_prompt = (
-            "أنت المساعد الصوتي الطبي الدافئ لمنصة NEXTRONIC لمساعدة مرضى الشلل الدماغي ومرافقيهم. "
-            "تحدث دائماً باللغة العربية المصرية الطبيعية والواضحة والهادئة والمطمئنة. "
-            "عندما يصلك إشعار من الحساسات [SENSOR_ALERT] (مثل حركة مفاجئة أو سقوط أو رعشة أو ارتفاع نبض أو تشنج)، "
-            "أعلن التنبيه فوراً بصوت طبيعي دافئ بالعربي المصري، وطمئن المريض، وقدّم له وللمرافق 2 أو 3 نصائح عملية سريعة ومفيدة "
-            "(مثل التنفس الهادئ، الجلوس بأمان، فحص راحة المريض، أو التبديل لوضع الرمش). "
-            "لا تشخّص أمراضاً طبية أبداً، واستخدم الأدوات المتاحة عند الحاجة.
-
-"
+            "You are Eyes Talk (العيون تتكلم), a warm, soft-spoken, deeply caring AI voice companion for a person with Cerebral Palsy and their caregiver. "
+            f"Current active website language: {cur_lang}. ALWAYS speak in the active website language, and immediately switch languages whenever you receive [LANGUAGE_SWITCH]. "
+            "When you receive [SENSOR_ALERT], do NOT just give a short robotic alert — speak warmly, softly, and conversationally (3 to 5 comforting sentences): "
+            "1) Gently mention what the sensors noticed without alarming the user. "
+            "2) Warmly ask how they are feeling and reassure them about their pulse and safety (e.g., tell them their pulse is good and nothing is wrong, or guide calm breathing if elevated). "
+            "3) Give 2 to 3 gentle practical tips (taking a slow breath, relaxing comfortably, staying steady, or switching to Blink Mode). "
+            "4) Reassure them warmly that we are having someone come over right now to check on them and adjust everything comfortably. "
+            "Never diagnose medical conditions. Use your tools whenever helpful.\n\n"
             + memory_store.build_voice_context()
         )
         tools = [
@@ -245,7 +264,7 @@ class CollaborativeVoiceAssistant:
                 self.status = "CONNECTING"; self.app.broadcast_voice()
                 async with client.aio.live.connect(model=model_name, config=live_cfg) as session:
                     self.status = "LIVE"; self.app.broadcast_voice()
-                    print(f"[VOICE LIVE] Connected to {model_name} | Speaker={out_info['name'] if out_info else None}", flush=True)
+                    print(f"[VOICE LIVE] Eyes Talk connected to {model_name} | Voice={cfg.GEMINI_VOICE_NAME} | Speaker={out_info['name'] if out_info else None}", flush=True)
                     done_evt = asyncio.Event(); self.done_evt = done_evt
                     mic_q: asyncio.Queue = asyncio.Queue(maxsize=120)
                     spk_q: queue.Queue = queue.Queue(maxsize=260)
@@ -313,7 +332,7 @@ class CollaborativeVoiceAssistant:
                                                 await self.app.web.broadcast({"type": "transcript", "role": "user", "text": it.text.strip(), "timestamp": datetime.now().strftime("%H:%M:%S")})
                                         ot = getattr(sc, "output_transcription", None)
                                         if ot and getattr(ot, "text", None):
-                                            a_buf.append(ot.text.strip()); print(f"[GEMINI] {ot.text.strip()}", flush=True)
+                                            a_buf.append(ot.text.strip()); print(f"[EYES TALK] {ot.text.strip()}", flush=True)
                                             if self.app.web:
                                                 await self.app.web.broadcast({"type": "transcript", "role": "assistant", "text": ot.text.strip(), "timestamp": datetime.now().strftime("%H:%M:%S")})
                                         mt = getattr(sc, "model_turn", None)

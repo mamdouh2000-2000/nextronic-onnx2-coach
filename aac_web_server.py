@@ -135,7 +135,7 @@ def build_excel_bytes(app) -> tuple[str, bytes]:
         w.writerow(["Timestamp", "Category", "Item EN", "Item AR", "Spoken Text", "Mode", "Urgent"])
         for c in hist["communications"]:
             w.writerow([c["created_at"], c["category_en"], c["item_en"], c["item_ar"], c["spoken_text"], c["trigger_mode"], c["urgent"]])
-        return f"NEXTRONIC_AAC_Report_{stamp}.csv", buf.getvalue().encode("utf-8-sig")
+        return f"EyesTalk_AAC_Report_{stamp}.csv", buf.getvalue().encode("utf-8-sig")
 
     wb = openpyxl.Workbook()
     hdr_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
@@ -156,7 +156,7 @@ def build_excel_bytes(app) -> tuple[str, bytes]:
 
     # Sheet 1: Executive Summary
     ws1 = wb.active; ws1.title = "Executive_Summary"
-    ws1["A1"] = "NEXTRONIC Cerebral Palsy Eye-Gaze AAC & Biometric Safety Report"
+    ws1["A1"] = "Eyes Talk Cerebral Palsy Eye-Gaze AAC & Biometric Safety Report"
     ws1["A1"].font = Font(color="0F172A", bold=True, size=14)
     ws1["A2"] = f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | MAX Sensor: {'ENABLED' if app.sensors.has_max_sensor else 'DISABLED'}"
     style_hdr(ws1, 4, ["Metric", "Value", "Verification / Details"])
@@ -210,7 +210,7 @@ def build_excel_bytes(app) -> tuple[str, bytes]:
         fit(ws)
 
     buf = io.BytesIO(); wb.save(buf)
-    return f"NEXTRONIC_AAC_FullReport_{stamp}.xlsx", buf.getvalue()
+    return f"EyesTalk_AAC_FullReport_{stamp}.xlsx", buf.getvalue()
 
 
 def _minimal_pdf(lines: list[str]) -> bytes:
@@ -239,7 +239,7 @@ def _minimal_pdf(lines: list[str]) -> bytes:
 
 def build_pdf_bytes(app) -> tuple[str, bytes]:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    fname = f"NEXTRONIC_AAC_Report_{stamp}.pdf"
+    fname = f"EyesTalk_AAC_Report_{stamp}.pdf"
     hist = memory_store.get_full_history_state()
     rep = load_ai_reports_payload()
     s_m = (rep.get("summary") or {}).get("sensor_model") or {}
@@ -253,7 +253,7 @@ def build_pdf_bytes(app) -> tuple[str, bytes]:
         h2 = ParagraphStyle("H2", parent=st["Heading2"], textColor=colors.HexColor("#0284C7"), fontSize=11, spaceBefore=10)
         b_st = ParagraphStyle("B", parent=st["Normal"], fontSize=8.8, leading=13)
         story = [
-            Paragraph("NEXTRONIC Cerebral Palsy Eye-Gaze AAC &amp; Biometric AI Report", h1),
+            Paragraph("Eyes Talk Cerebral Palsy Eye-Gaze AAC &amp; Biometric AI Report", h1),
             Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | MAX Sensor: {'ON' if app.sensors.has_max_sensor else 'OFF'} | Gaze RMSE: {app.gaze.calibration_rmse or 'N/A'}", b_st),
             Spacer(1, 8),
         ]
@@ -281,7 +281,7 @@ def build_pdf_bytes(app) -> tuple[str, bytes]:
         return fname, buf.getvalue()
 
     lines = [
-        "NEXTRONIC CEREBRAL PALSY EYE-GAZE AAC & BIOMETRIC SAFETY REPORT",
+        "Eyes Talk CEREBRAL PALSY EYE-GAZE AAC & BIOMETRIC SAFETY REPORT",
         f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | MAX Sensor: {'ON' if app.sensors.has_max_sensor else 'OFF'}",
         "-" * 76,
         f"Model 1 (Biometric Safety): Acc={float(s_m.get('accuracy', 0))*100:.2f}% | Latency={s_m.get('fast_ms', 'N/A')} ms",
@@ -478,7 +478,11 @@ class AACWebServer:
                 if parsed.path == "/api/settings":
                     if "api_key" in body and str(body["api_key"]).strip():
                         cfg.save_runtime_config({"gemini_api_key": str(body["api_key"]).strip()})
+                        srv.app.voice.wake()
+                    prev_lang = srv.app.gaze.ui_lang
                     updated = srv.app.gaze.update_settings(body)
+                    if "ui_lang" in body and updated.get("ui_lang") != prev_lang:
+                        srv.app.voice.set_language(updated["ui_lang"])
                     srv.broadcast_threadsafe({"type": "aac_state", "aac": srv.app.gaze.get_ui_state()})
                     self._send_json({"ok": True, "settings": updated}); return
                 if parsed.path == "/api/telegram/config":
@@ -492,13 +496,13 @@ class AACWebServer:
                     cfg.save_runtime_config(patch)
                     self._send_json({"ok": True, "telegram": srv.app.telegram.get_status()}); return
                 if parsed.path == "/api/telegram/test":
-                    res = srv.app.telegram.send_message_sync("✅ <b>NEXTRONIC AAC Connected!</b>\nYour Raspberry Pi 4 Cerebral Palsy Eye-Gaze &amp; Safety system is linked to Telegram.", "test")
+                    res = srv.app.telegram.send_message_sync("✅ <b>Eyes Talk AAC Connected!</b>\nYour Raspberry Pi 4 Cerebral Palsy Eye-Gaze &amp; Safety system is linked to Telegram.", "test")
                     srv.broadcast_threadsafe({"type": "history_update", "history": memory_store.get_full_history_state()})
                     self._send_json(res); return
                 if parsed.path == "/api/telegram/send_report":
                     fmt = str(body.get("format") or "pdf").lower()
                     fname, data = build_excel_bytes(srv.app) if fmt == "excel" else build_pdf_bytes(srv.app)
-                    res = srv.app.telegram.send_document_sync(fname, data, caption="NEXTRONIC Patient AAC & Biometric Safety Report")
+                    res = srv.app.telegram.send_document_sync(fname, data, caption="Eyes Talk Patient AAC & Biometric Safety Report")
                     srv.broadcast_threadsafe({"type": "history_update", "history": memory_store.get_full_history_state()})
                     self._send_json(res); return
                 if parsed.path == "/api/audio/default":
@@ -508,7 +512,7 @@ class AACWebServer:
 
         self.httpd = ThreadingHTTPServer(("0.0.0.0", self.http_port), Handler)
         threading.Thread(target=self.httpd.serve_forever, name="AACWebHTTP", daemon=True).start()
-        print(f"[WEB] NEXTRONIC AAC Dashboard -> http://{get_lan_ip()}:{self.http_port}/ (and http://localhost:{self.http_port}/)", flush=True)
+        print(f"[WEB] Eyes Talk AAC Dashboard -> http://{get_lan_ip()}:{self.http_port}/ (and http://localhost:{self.http_port}/)", flush=True)
 
     async def _ws_handler(self, websocket) -> None:
         self.ws_clients.add(websocket)

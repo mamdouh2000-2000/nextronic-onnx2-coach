@@ -10,4 +10,4 @@ if command -v pactl >/dev/null 2>&1; then
   [ -n "$USB_SRC" ] && pactl set-default-source "$USB_SRC" && pactl set-source-mute @DEFAULT_SOURCE@ 0
 fi
 
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 nextronic_aac_live.py --speaker pipewire "$@"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 nextronic_aac_live.py --voice-mode live --speaker pipewire "$@"

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NEXTRONIC — Eye-Gaze AAC &amp; Biometric Safety Platform</title>
+  <title>Eyes Talk — العيون تتكلم | Eye-Gaze AAC &amp; Biometric Safety</title>
   <style>
     :root {
       --bg: #050a14;
@@ -261,9 +261,9 @@
   <!-- TOP BAR -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-logo">NX</div>
+      <div class="brand-logo">ET</div>
       <div>
-        <h1 id="uiTitle">NEXTRONIC — Eye-Gaze AAC &amp; Biometric Safety Platform</h1>
+        <h1 id="uiTitle">Eyes Talk — Eye-Gaze AAC &amp; Biometric Safety Platform</h1>
         <p id="netInfo">Raspberry Pi 4 (8GB) Headless Edge AI &middot; Eye-Gaze + Blink AAC &middot; MPU6050 &middot; Telegram SOS</p>
       </div>
     </div>
@@ -387,7 +387,7 @@
             </div>
           </div>
           <div class="chat-feed" id="chatFeed">
-            <div class="msg assistant">NEXTRONIC Voice Companion ready. Selections speak automatically; click <strong>Live</strong> to converse.</div>
+            <div class="msg assistant">Eyes Talk (Gemini 3.8 Live) Voice Companion ready. Selections speak automatically; click <strong>Live</strong> to converse.</div>
           </div>
           <div style="display:flex;gap:6px;">
             <input type="text" id="chatInput" style="flex:1;padding:7px 10px;font-size:0.8rem;" placeholder="Talk to assistant or type message..." onkeydown="if(event.key==='Enter') sendChat()" />
@@ -711,6 +711,7 @@
     document.documentElement.lang = uiLang;
     document.documentElement.dir = uiLang === "ar" ? "rtl" : "ltr";
     document.getElementById("langToggleBtn").textContent = uiLang === "ar" ? "🌐 Switch to English" : "🌐 التبديل للعربية";
+    const tEl = document.getElementById("uiTitle"); if (tEl) tEl.textContent = uiLang === "ar" ? "Eyes Talk (العيون تتكلم) — منصة التواصل بالعين والأمان الحيوي" : "Eyes Talk — Eye-Gaze AAC & Biometric Safety Platform";
     document.getElementById("tAac").textContent = uiLang === "ar" ? "👁️ شاشة التواصل" : "👁️ AAC Screen";
     document.getElementById("tCal").textContent = uiLang === "ar" ? "🎯 المعايرة والرمش" : "🎯 Calibration & Timing";
     document.getElementById("tSen").textContent = uiLang === "ar" ? "💓 الحساسات (MPU/MAX)" : "💓 Sensors (MPU/MAX)";
@@ -1117,7 +1118,7 @@
       else if (m.type === "history_update") applyHistory(m.history);
       else if (m.type === "voice_status") updateVoiceUI(m.voice);
       else if (m.type === "transcript") appendMsg(m.role, m.text);
-      else if (m.type === "safety_alert" && m.alert) { speakInBrowser(m.alert); showToast("⚠️ " + (uiLang === "ar" ? m.alert.speech_ar : m.alert.speech_en)); }
+      else if (m.type === "safety_alert" && m.alert) { showToast("⚠️ " + (uiLang === "ar" ? m.alert.speech_ar : m.alert.speech_en)); }
       else if (m.type === "toast") showToast(m.message);
     };
   }
@@ -1188,7 +1189,7 @@
             lastPolledAlertSid = sid;
             const en = `Attention. ${d.sensors.display_name} detected.`;
             const ar = `تنبيه. تم رصد ${d.sensors.display_name}.`;
-            speakInBrowser({ speech_en: en, speech_ar: ar });
+            
             showToast("⚠️ " + (uiLang === "ar" ? ar : en));
           } else if (lvl === 0) { lastPolledAlertSid = 0; }
         }
